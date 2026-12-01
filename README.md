@@ -394,5 +394,5 @@ GitHub Actions workflows live in `.github/workflows/`:
 - `tests.yml`: pytest across Python 3.12, 3.13, and 3.14 on Ubuntu, macOS, and Windows.
 - `install.yml`: builds the wheel and installs it into an isolated `uv venv` on all three OSes and Python versions, then verifies the `security-triage` entry point.
 - `security-triage.yml`: the guarded discovery and cleanup pipeline itself.
-- `release.yml`: semantic-release driven versioning, changelog, and GitHub Releases from `main`. Configuration lives in `release.config.js`.
+- `release.yml`: semantic-release driven versioning, changelog, and GitHub Releases from `main`. Configuration lives in `release.config.js`. It runs as the `flatcar-infra` bot with the `BOT_PR_TOKEN` organization secret, because branch protection only lets that user push the release commit to `main` (configured in `flatcar/safe-settings-admin`).
 - `publish.yml`: PyPI publishing template (disabled by default; uncomment when ready to publish).
