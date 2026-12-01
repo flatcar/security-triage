@@ -18,34 +18,44 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      # semantic-release pushes the release commit (CHANGELOG.md,
+      # pyproject.toml, .VERSION) and tag straight to main. Branch protection
+      # blocks GITHUB_TOKEN, so it runs as the flatcar-infra user with its PAT
+      # (BOT_PR_TOKEN org secret), which is an `always` bypass actor on
+      # default-branch-protection (flatcar/safe-settings-admin
+      # .github/repos/security-triage.yml), the same setup flatcar/scripts
+      # uses. The release commit carries [skip ci], so its push does not
+      # start this workflow again.
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          token: ${{ secrets.BOT_PR_TOKEN }}
 
       - name: 🐍 Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: ⚡ Install UV
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v10
         with:
           version: "latest"
 
       - name: 🔧 Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "26"
 
       - name: 📦 Install semantic-release
         run: |
-          npm install -g semantic-release
-          npm install -g @semantic-release/changelog
-          npm install -g @semantic-release/exec
-          npm install -g @semantic-release/git
-          npm install -g @semantic-release/github
+          npm install -g \
+            semantic-release@26 \
+            @semantic-release/changelog@7 \
+            @semantic-release/exec@7 \
+            @semantic-release/git@11 \
+            @semantic-release/github@12
 
       - name: 🚀 Run semantic-release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.BOT_PR_TOKEN }}
         run: npx semantic-release
