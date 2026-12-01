@@ -31,6 +31,16 @@ const config = {
       }
     ],
     [
+      "@semantic-release/exec",
+      {
+        // Runs after @semantic-release/git has pushed the release commit and
+        // before the tag is pushed. Without the pause GitHub sometimes rejects
+        // the tag push ("missing necessary objects") because it has not caught
+        // up with the commit pushed half a second earlier.
+        "prepareCmd": "sleep 10"
+      }
+    ],
+    [
       "@semantic-release/github",
       {
         "assets": [
