@@ -1,6 +1,6 @@
 [project]
 name = "security-triage"
-version = "0.1.0"
+version = "1.0.0"
 description = "Flatcar-specific vulnerability discovery and advisory cleanup automation"
 authors = [
     { name = "Daniel Szot", email = "danielszot@microsoft.com" }
