@@ -1,4 +1,4 @@
-"""Pi tool-assisted relevance inference using the existing Foundry connection."""
+"""Pi tool-assisted relevance inference through an OpenAI-compatible endpoint."""
 
 from __future__ import annotations
 
@@ -47,10 +47,10 @@ class PiTriage:
                 json.dumps(
                     {
                         "providers": {
-                            "triage-foundry": {
+                            "triage": {
                                 "api": "openai-completions",
                                 "baseUrl": self.endpoint,
-                                "apiKey": "$TRIAGE_FOUNDRY_TOKEN",
+                                "apiKey": "$TRIAGE_API_TOKEN",
                                 "authHeader": True,
                                 "models": [{"id": self.model}],
                             }
@@ -73,7 +73,7 @@ class PiTriage:
             )
             command = [
                 self.command,
-                *"--print --mode text --provider triage-foundry --tools read,bash".split(),
+                *"--print --mode text --provider triage --tools read,bash".split(),
                 *"--no-extensions --no-mcp --no-skills --no-prompt-templates".split(),
                 *"--no-context-files --no-themes --no-session".split(),
                 "--model",
@@ -87,6 +87,7 @@ class PiTriage:
                 [
                     sys.executable,
                     str(Path(__file__).with_name("pi_supervisor.py")),
+                    str(os.getpid()),
                     *command,
                 ],
                 cwd=workspace,
@@ -97,7 +98,7 @@ class PiTriage:
                     "PI_CODING_AGENT_DIR": str(agent),
                     "PI_OFFLINE": "1",
                     "PI_TELEMETRY": "0",
-                    "TRIAGE_FOUNDRY_TOKEN": self.token,
+                    "TRIAGE_API_TOKEN": self.token,
                 },
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,

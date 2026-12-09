@@ -24,6 +24,7 @@ from .models import (
     FoundryModelsClient,
     GitHubModelsClient,
     HeuristicModelClient,
+    PiModelsClient,
     RoutingModelClient,
 )
 from .prompt_cache import PromptCache
@@ -702,6 +703,8 @@ def _model_client(
         raise ValueError("Pi triage requires --model foundry without --model-fixture")
     if pi_scripts_dir and not pi_command:
         raise ValueError("--pi-scripts-dir requires --pi-command")
+    if pi_command and not pi_scripts_dir:
+        raise ValueError("--pi-command requires --pi-scripts-dir")
     if args.model_fixture:
         progress.info(f"Using fixture model responses: {args.model_fixture}")
         return FixtureModelClient(args.model_fixture, fallback=HeuristicModelClient())
@@ -740,8 +743,6 @@ def _model_client(
             debug_logger=debug_logger,
             progress_logger=progress,
             prompt_cache=cache,
-            pi_command=pi_command,
-            pi_scripts_dir=pi_scripts_dir,
         )
         extraction_deployment = (
             args.foundry_extraction_deployment
@@ -759,6 +760,8 @@ def _model_client(
             progress_logger=progress,
             prompt_cache=cache,
         )
+        if pi_command and pi_scripts_dir:
+            primary = PiModelsClient(pi_command, pi_scripts_dir, debug_logger, progress)
         return RoutingModelClient(primary=primary, extraction=extraction)
     if getattr(args, "extraction_model", None):
         raise ValueError("--extraction-model requires --model github")

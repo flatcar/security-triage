@@ -326,13 +326,17 @@ Closing as **Not planned** (or any reason other than `completed`) makes zero Git
 
 ### GitHub Actions
 
-Scheduled discovery uses Pi 1.5.2 with `read`/`bash` on Ubuntu for relevance only.
+Scheduled discovery uses Pi 1.5.2 on STACKIT with `read`/`bash` on Ubuntu for relevance only.
 Extraction, existing prompts/contracts, guardrails and review/apply stay unchanged.
 A second checkout prepares `flatcar/scripts` and pinned Gentoo once per job.
 It is a main-branch reference, not proof of the selected SBOM's build configuration.
 
 Opt in with `--model foundry --pi-command <pi> --pi-scripts-dir <checkout>`.
-Pi requires Linux and Foundry OpenAI v1 with the existing OIDC bearer token.
+Pi requires Linux, secret `STACKIT_API_TOKEN` and repository variable `STACKIT_MODEL`
+(choose a model supporting tool calls). It uses STACKIT's
+[OpenAI-compatible API](https://docs.stackit.cloud/products/data-and-ai/ai-model-serving/how-tos/use-the-models/);
+`STACKIT_ENDPOINT` can override its default `/v1` base URL locally.
+Extraction still uses the existing Foundry/OIDC connection.
 Direct inference remains the default; only Pi decisions bypass the response cache.
 
 Pi gets a fresh home, no extensions/context loading, and a ten-minute limit.

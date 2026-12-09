@@ -451,8 +451,6 @@ class FoundryModelsClient(GitHubModelsClient):
         backoff_base_seconds: float | None = None,
         backoff_max_seconds: float | None = None,
         prompt_cache: PromptCache | None = None,
-        pi_command: str | None = None,
-        pi_scripts_dir: str | None = None,
     ) -> None:
         self.bearer_token = bearer_token or os.getenv("FOUNDRY_BEARER_TOKEN")
         self.api_key = api_key or os.getenv("FOUNDRY_API_KEY")
@@ -507,45 +505,17 @@ class FoundryModelsClient(GitHubModelsClient):
             minimum=0.0,
         )
         self.prompt_cache = prompt_cache
-        self.pi_triage = None
-        if pi_command:
-            if not pi_scripts_dir:
-                raise ModelConfigError("--pi-command requires --pi-scripts-dir")
-            if (
-                self.endpoint_family != FOUNDRY_ENDPOINT_FAMILY_V1
-                or self.api_version.lower() != "v1"
-                or not self.bearer_token
-            ):
-                raise ModelConfigError(
-                    "Pi triage requires Foundry OpenAI v1 and FOUNDRY_BEARER_TOKEN"
-                )
-            self.pi_triage = PiTriage(
-                pi_command, pi_scripts_dir, self.endpoint, self.model, self.bearer_token
-            )
 
     def metadata(self) -> dict[str, str]:
         metadata = super().metadata()
         metadata["deployment"] = self.deployment
         metadata["api_version"] = self.api_version
         metadata["endpoint_family"] = self.endpoint_family
-        if self.pi_triage:
-            metadata["triage_harness"] = "pi"
         return metadata
 
     def _complete_json(
         self, task: str, system_prompt: str, user_payload: dict[str, Any]
     ) -> dict[str, Any]:
-        if task == "flatcar_tracking_decision" and self.pi_triage:
-            self.progress_logger.info("Investigating Flatcar relevance with Pi")
-            parsed = self.pi_triage.complete(system_prompt, user_payload)
-            self.debug_logger.log(
-                "model_response",
-                task=task,
-                model=self.model,
-                harness="pi",
-                parsed=parsed,
-            )
-            return parsed
         request_payload: dict[str, Any] = {
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -667,6 +637,46 @@ class FoundryModelsClient(GitHubModelsClient):
         raise ModelResponseError(
             f"Microsoft Foundry request failed for {task}: {last_error}"
         )
+
+
+class PiModelsClient(GitHubModelsClient):
+    """Reuse the existing prompt contracts with STACKIT-backed Pi inference."""
+
+    provider = "stackit"
+
+    def __init__(
+        self,
+        command: str,
+        scripts_directory: str,
+        debug_logger: DebugLogger,
+        progress_logger: ProgressLogger,
+    ) -> None:
+        token = os.getenv("STACKIT_API_TOKEN")
+        model = os.getenv("STACKIT_MODEL")
+        if not token or not model:
+            raise ModelConfigError("Pi requires STACKIT_API_TOKEN and STACKIT_MODEL")
+        self.model = model
+        self.endpoint = os.getenv("STACKIT_ENDPOINT") or (
+            "https://api.openai-compat.model-serving.eu01.onstackit.cloud/v1"
+        )
+        self.debug_logger = debug_logger
+        self.progress_logger = progress_logger
+        self.pi_triage = PiTriage(
+            command, scripts_directory, self.endpoint, model, token
+        )
+
+    def metadata(self) -> dict[str, str]:
+        return {**super().metadata(), "triage_harness": "pi"}
+
+    def _complete_json(
+        self, task: str, system_prompt: str, user_payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        self.progress_logger.info(f"Investigating {task} with Pi on STACKIT")
+        parsed = self.pi_triage.complete(system_prompt, user_payload)
+        self.debug_logger.log(
+            "model_response", task=task, model=self.model, harness="pi", parsed=parsed
+        )
+        return parsed
 
 
 class RoutingModelClient(BaseModelClient):

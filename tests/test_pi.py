@@ -4,6 +4,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,6 +15,8 @@ from security_triage.debug import DebugLogger
 from security_triage.models import (
     RELEVANCE_SYSTEM_PROMPT,
     FoundryModelsClient,
+    ModelConfigError,
+    PiModelsClient,
     RoutingModelClient,
 )
 from security_triage.pi import PiTriage
@@ -46,9 +49,9 @@ assert sys.argv[sys.argv.index("--mode") + 1] == "text"
 assert Path("system-prompt.txt").read_text().startswith({RELEVANCE_SYSTEM_PROMPT!r})
 assert json.loads(Path("evidence.json").read_text()) == {{"task": "test"}}
 config = Path(os.environ["PI_CODING_AGENT_DIR"]) / "models.json"
-assert os.environ["TRIAGE_FOUNDRY_TOKEN"] not in config.read_text()
+assert os.environ["TRIAGE_API_TOKEN"] not in config.read_text()
 print({response!r})
-print("Foundry 401: " + os.environ["TRIAGE_FOUNDRY_TOKEN"] + "\\n" + "x"*3000, file=sys.stderr)
+print("STACKIT 401: " + os.environ["TRIAGE_API_TOKEN"] + "\\n" + "x"*3000, file=sys.stderr)
 sys.exit({status})
 """,
     )
@@ -60,7 +63,7 @@ sys.exit({status})
         "secret-token",
     )
     if status or not response:
-        with pytest.raises(RuntimeError, match="Foundry 401") as error:
+        with pytest.raises(RuntimeError, match="STACKIT 401") as error:
             runner.complete(RELEVANCE_SYSTEM_PROMPT, {"task": "test"})
         assert "secret-token" not in str(error.value)
         assert "[REDACTED]" in str(error.value)
@@ -77,6 +80,8 @@ sys.exit({status})
 def test_pi_changes_only_relevance_and_preserves_prompt_contract(tmp_path, monkeypatch):
     executable = _executable(tmp_path, "")
     monkeypatch.setenv("FOUNDRY_BEARER_TOKEN", "test-token")
+    monkeypatch.setenv("STACKIT_API_TOKEN", "stackit-token")
+    monkeypatch.setenv("STACKIT_MODEL", "test-stackit-model")
     args = cli.build_parser().parse_args(
         [
             "discovery",
@@ -92,19 +97,26 @@ def test_pi_changes_only_relevance_and_preserves_prompt_contract(tmp_path, monke
     )
     routed = cli._model_client(args, DebugLogger(), NullProgressLogger())
     assert isinstance(routed, RoutingModelClient)
-    assert isinstance(routed.primary, FoundryModelsClient)
+    assert isinstance(routed.primary, PiModelsClient)
     assert isinstance(routed.extraction, FoundryModelsClient)
     assert routed.primary.pi_triage is not None
-    assert routed.extraction.pi_triage is None
+    assert routed.extraction.deployment != "test-stackit-model"
+    assert routed.metadata()["primary_provider"] == "stackit"
+    assert routed.metadata()["primary_model"] == "test-stackit-model"
+    assert routed.primary.pi_triage.token == "stackit-token"
+    assert routed.primary.endpoint == (
+        "https://api.openai-compat.model-serving.eu01.onstackit.cloud/v1"
+    )
     complete = MagicMock(return_value={"decision": {"action": "needs_manual_review"}})
     monkeypatch.setattr(routed.primary.pi_triage, "complete", complete)
-    routed.primary.prompt_cache = MagicMock()
     routed.decide_relevance({"source": "test"})
     prompt, payload = complete.call_args.args
     assert prompt == RELEVANCE_SYSTEM_PROMPT
     assert payload["evidence_bundle"] == {"source": "test"}
     assert set(payload["required_output"]) == {"flatcar_relevance", "decision"}
-    routed.primary.prompt_cache.key.assert_not_called()
+    monkeypatch.delenv("STACKIT_API_TOKEN")
+    with pytest.raises(ModelConfigError, match="STACKIT_API_TOKEN"):
+        cli._model_client(args, DebugLogger(), NullProgressLogger())
 
 
 @pytest.mark.parametrize("completion", ["cancel", "exit", "deadline"])
@@ -153,3 +165,55 @@ Path({str(pid_file)!r}).write_text(str(tool.pid))
                     os.kill(int(pid_file.read_text()), signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+
+
+def test_terminating_discovery_caller_stops_pi_and_detached_tools(tmp_path):
+    pids = tmp_path / "pids"
+    executable = _executable(
+        tmp_path,
+        f"""
+import os, signal, subprocess, sys, time
+from pathlib import Path
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+tool = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                        start_new_session=True)
+Path({str(pids)!r}).write_text(f"{{os.getpid()}} {{tool.pid}}")
+time.sleep(60)
+""",
+    )
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from security_triage.pi import PiTriage; "
+            "PiTriage(sys.argv[1], sys.argv[2], 'https://example.test/openai/v1/chat/completions', "
+            "'test-model', 'test-token').complete('Return JSON', {})",
+            executable,
+            str(tmp_path),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ) as caller:
+        try:
+            deadline = time.monotonic() + 10
+            while not pids.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert pids.exists()
+            pi_pid, tool_pid = map(int, pids.read_text().split())
+            caller.terminate()
+            caller.wait(timeout=5)
+            deadline = time.monotonic() + 6
+            while Path(f"/proc/{tool_pid}").exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert not Path(f"/proc/{tool_pid}").exists()
+            assert not Path(f"/proc/{pi_pid}").exists()
+        finally:
+            if caller.poll() is None:
+                caller.terminate()
+                caller.wait(timeout=5)
+            if pids.exists():
+                for pid in map(int, pids.read_text().split()):
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass

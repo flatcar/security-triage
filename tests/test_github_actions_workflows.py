@@ -117,6 +117,11 @@ def test_pi_investigation_has_sources_but_no_issue_write_token():
     assert scripts["persist-credentials"] is False
     assert steps["Checkout"]["with"]["persist-credentials"] is False
     discovery = steps["Discovery"]["run"]
+    assert (
+        steps["Discovery"]["env"]["STACKIT_API_TOKEN"]
+        == "${{ secrets.STACKIT_API_TOKEN }}"
+    )
+    assert steps["Discovery"]["env"]["STACKIT_MODEL"] == "${{ vars.STACKIT_MODEL }}"
     assert "--pi-command" in discovery
     assert scripts["path"] in discovery
     assert not any("review create" in step.get("run", "") for step in analysis["steps"])

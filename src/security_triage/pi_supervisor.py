@@ -33,7 +33,9 @@ def _reap_tools() -> None:
         os.waitpid(-1, 0)
 
 
-def supervise(command: list[str], timeout: float = 600) -> int:
+def supervise(
+    command: list[str], timeout: float = 600, parent_pid: int | None = None
+) -> int:
     libc = ctypes.CDLL(None, use_errno=True)
     libc.prctl.argtypes = [ctypes.c_int, *([ctypes.c_ulong] * 4)]
     libc.prctl.restype = ctypes.c_int
@@ -42,6 +44,12 @@ def supervise(command: list[str], timeout: float = 600) -> int:
         raise OSError(ctypes.get_errno(), "Could not enable Pi child subreaper")
     signal.signal(signal.SIGTERM, _terminate)
     signal.signal(signal.SIGINT, _terminate)
+    if parent_pid is not None:
+        # PR_SET_PDEATHSIG plus the identity check closes the pre-registration race.
+        if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), "Could not bind Pi to caller lifetime")
+        if os.getppid() != parent_pid:
+            return 124
     process: subprocess.Popen[bytes] | None = None
     try:
         process = subprocess.Popen(command)
@@ -64,4 +72,4 @@ def supervise(command: list[str], timeout: float = 600) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(supervise(sys.argv[1:]))
+    sys.exit(supervise(sys.argv[2:], parent_pid=int(sys.argv[1])))
