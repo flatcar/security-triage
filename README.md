@@ -326,6 +326,25 @@ Closing as **Not planned** (or any reason other than `completed`) makes zero Git
 
 ### GitHub Actions
 
+Scheduled discovery uses Pi 1.5.2 on STACKIT with `read`/`bash` on Ubuntu for relevance only.
+Extraction, existing prompts/contracts, guardrails and review/apply stay unchanged.
+A second checkout prepares `flatcar/scripts` and pinned Gentoo once per job.
+It is a main-branch reference, not proof of the selected SBOM's build configuration.
+
+Opt in with `--model foundry --pi-command <pi> --pi-scripts-dir <checkout>`.
+Pi requires Linux, secret `STACKIT_API_TOKEN` and repository variable `STACKIT_MODEL`
+(choose a model supporting tool calls). It uses STACKIT's
+[OpenAI-compatible API](https://docs.stackit.cloud/products/data-and-ai/ai-model-serving/how-tos/use-the-models/);
+`STACKIT_ENDPOINT` can override its default `/v1` base URL locally.
+Extraction still uses the existing Foundry/OIDC connection.
+Direct inference remains the default; only Pi decisions bypass the response cache.
+
+Pi gets a fresh home, no extensions/context loading, and a ten-minute limit.
+A Linux supervisor reaps detached tools even after Pi hangs or exits.
+This is **not a sandbox**: shell access includes runner files and its inference
+credential. Use trusted workflow code on disposable GitHub-hosted runners only.
+Issue-writing review creation runs in a separate job, outside the agent's runner.
+
 - `.github/workflows/security-triage.yml` runs discovery/cleanup daily (`06:00 UTC`) with Microsoft Foundry via GitHub OIDC, then calls `review create`. See `docs/github-actions-foundry-oidc.md` for the one-time Azure setup (Portal and CLI paths, troubleshooting, and why no client secret is needed).
 - `.github/workflows/security-triage-apply.yml` triggers only on `issues: closed` (plus a manual `workflow_dispatch` resume input) and calls `review apply`. It never calls Foundry, Azure, or reruns analysis.
 - Both workflows pin `SECURITY_TRIAGE_ADVISORY_REPO`/`SECURITY_TRIAGE_REVIEW_REPO` (or the equivalent `--advisory-repo`/`--review-repo` arguments) to `${{ github.repository }}` for battle testing in this repository.

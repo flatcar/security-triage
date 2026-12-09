@@ -71,7 +71,16 @@ def test_scheduled_workflow_permissions_are_least_privilege():
     document = _load(SCHEDULED_WORKFLOW_PATH)
     permissions = document["permissions"]
 
-    assert permissions == {"contents": "read", "issues": "write", "id-token": "write"}
+    assert permissions == {"contents": "read"}
+    assert document["jobs"]["daily-analysis"]["permissions"] == {
+        "contents": "read",
+        "issues": "read",
+        "id-token": "write",
+    }
+    assert document["jobs"]["create-review"]["permissions"] == {
+        "contents": "read",
+        "issues": "write",
+    }
     assert "models" not in permissions, (
         "no GitHub Models fallback is wired into this workflow; omit the permission"
     )
@@ -94,7 +103,34 @@ def test_scheduled_workflow_uses_azure_oidc_login():
     ]
 
     assert any(value.startswith("azure/login@") for value in uses_values)
-    assert document["permissions"]["id-token"] == "write"
+    assert document["jobs"]["daily-analysis"]["permissions"]["id-token"] == "write"
+
+
+def test_pi_investigation_has_sources_but_no_issue_write_token():
+    document = _load(SCHEDULED_WORKFLOW_PATH)
+    analysis = document["jobs"]["daily-analysis"]
+    review = document["jobs"]["create-review"]
+    steps = {step["name"]: step for step in analysis["steps"]}
+    scripts = steps["Checkout Flatcar packaging sources"]["with"]
+    assert scripts["repository"] == "flatcar/scripts"
+    assert scripts["submodules"] is True
+    assert scripts["persist-credentials"] is False
+    assert steps["Checkout"]["with"]["persist-credentials"] is False
+    discovery = steps["Discovery"]["run"]
+    assert (
+        steps["Discovery"]["env"]["STACKIT_API_TOKEN"]
+        == "${{ secrets.STACKIT_API_TOKEN }}"
+    )
+    assert steps["Discovery"]["env"]["STACKIT_MODEL"] == "${{ vars.STACKIT_MODEL }}"
+    assert "--pi-command" in discovery
+    assert scripts["path"] in discovery
+    assert not any("review create" in step.get("run", "") for step in analysis["steps"])
+    assert review["needs"] == "daily-analysis"
+    review_steps = {step["name"]: step for step in review["steps"]}
+    assert (
+        steps["Upload reports"]["with"]
+        == review_steps["Download analysis reports"]["with"]
+    )
 
 
 def test_scheduled_workflow_analysis_steps_never_pass_mutation_flags():

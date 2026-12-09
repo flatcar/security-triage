@@ -14,6 +14,7 @@ from typing import Any
 from .console import NullProgressLogger, ProgressLogger
 from .debug import DebugLogger
 from .io_utils import load_structured_file
+from .pi import PiTriage
 from .prompt_cache import PromptCache
 from .records import Issue, SourceEntry
 from .rules import (
@@ -638,6 +639,46 @@ class FoundryModelsClient(GitHubModelsClient):
         )
 
 
+class PiModelsClient(GitHubModelsClient):
+    """Reuse the existing prompt contracts with STACKIT-backed Pi inference."""
+
+    provider = "stackit"
+
+    def __init__(
+        self,
+        command: str,
+        scripts_directory: str,
+        debug_logger: DebugLogger,
+        progress_logger: ProgressLogger,
+    ) -> None:
+        token = os.getenv("STACKIT_API_TOKEN")
+        model = os.getenv("STACKIT_MODEL")
+        if not token or not model:
+            raise ModelConfigError("Pi requires STACKIT_API_TOKEN and STACKIT_MODEL")
+        self.model = model
+        self.endpoint = os.getenv("STACKIT_ENDPOINT") or (
+            "https://api.openai-compat.model-serving.eu01.onstackit.cloud/v1"
+        )
+        self.debug_logger = debug_logger
+        self.progress_logger = progress_logger
+        self.pi_triage = PiTriage(
+            command, scripts_directory, self.endpoint, model, token
+        )
+
+    def metadata(self) -> dict[str, str]:
+        return {**super().metadata(), "triage_harness": "pi"}
+
+    def _complete_json(
+        self, task: str, system_prompt: str, user_payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        self.progress_logger.info(f"Investigating {task} with Pi on STACKIT")
+        parsed = self.pi_triage.complete(system_prompt, user_payload)
+        self.debug_logger.log(
+            "model_response", task=task, model=self.model, harness="pi", parsed=parsed
+        )
+        return parsed
+
+
 class RoutingModelClient(BaseModelClient):
     """Routes extraction calls to one client and the rest to another.
 
@@ -668,7 +709,7 @@ class RoutingModelClient(BaseModelClient):
         return self.primary.review_cleanup(evidence_bundle)
 
     def metadata(self) -> dict[str, str]:
-        return {
+        metadata = {
             "provider": self.provider,
             "model": self.model,
             "endpoint": self.endpoint,
@@ -678,6 +719,9 @@ class RoutingModelClient(BaseModelClient):
             "extraction_provider": self.extraction.provider,
             "extraction_model": self.extraction.model,
         }
+        if harness := self.primary.metadata().get("triage_harness"):
+            metadata["triage_harness"] = harness
+        return metadata
 
 
 class FixtureModelClient(BaseModelClient):

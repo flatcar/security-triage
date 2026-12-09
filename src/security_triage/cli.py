@@ -24,6 +24,7 @@ from .models import (
     FoundryModelsClient,
     GitHubModelsClient,
     HeuristicModelClient,
+    PiModelsClient,
     RoutingModelClient,
 )
 from .prompt_cache import PromptCache
@@ -113,6 +114,14 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("nightly", "alpha"),
         default="nightly",
         help="Discovery inventory: main nightly candidate (default) or current Alpha",
+    )
+    discovery.add_argument(
+        "--pi-command",
+        help="Pi executable for tool-assisted relevance inference; requires --model foundry",
+    )
+    discovery.add_argument(
+        "--pi-scripts-dir",
+        help="Prepared flatcar/scripts checkout for Pi investigation",
     )
     discovery.add_argument(
         "--window-start", help="Processing window start ISO timestamp"
@@ -686,6 +695,16 @@ def _add_model_args(parser: argparse.ArgumentParser) -> None:
 def _model_client(
     args: argparse.Namespace, debug_logger: DebugLogger, progress: ProgressLogger
 ) -> BaseModelClient:
+    pi_command = getattr(args, "pi_command", None)
+    pi_scripts_dir = getattr(args, "pi_scripts_dir", None)
+    if (pi_command or pi_scripts_dir) and (
+        args.model != "foundry" or args.model_fixture
+    ):
+        raise ValueError("Pi triage requires --model foundry without --model-fixture")
+    if pi_scripts_dir and not pi_command:
+        raise ValueError("--pi-scripts-dir requires --pi-command")
+    if pi_command and not pi_scripts_dir:
+        raise ValueError("--pi-command requires --pi-scripts-dir")
     if args.model_fixture:
         progress.info(f"Using fixture model responses: {args.model_fixture}")
         return FixtureModelClient(args.model_fixture, fallback=HeuristicModelClient())
@@ -741,6 +760,8 @@ def _model_client(
             progress_logger=progress,
             prompt_cache=cache,
         )
+        if pi_command and pi_scripts_dir:
+            primary = PiModelsClient(pi_command, pi_scripts_dir, debug_logger, progress)
         return RoutingModelClient(primary=primary, extraction=extraction)
     if getattr(args, "extraction_model", None):
         raise ValueError("--extraction-model requires --model github")
