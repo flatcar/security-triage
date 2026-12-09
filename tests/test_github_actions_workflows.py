@@ -110,39 +110,22 @@ def test_pi_investigation_has_sources_but_no_issue_write_token():
     document = _load(SCHEDULED_WORKFLOW_PATH)
     analysis = document["jobs"]["daily-analysis"]
     review = document["jobs"]["create-review"]
-    checkouts = [
-        step
-        for step in analysis["steps"]
-        if step.get("uses", "").startswith("actions/checkout@")
-    ]
-    assert all(step["with"]["persist-credentials"] is False for step in checkouts)
-    scripts = next(
-        step
-        for step in checkouts
-        if step["with"].get("repository") == "flatcar/scripts"
-    )
-    assert scripts["with"]["submodules"] is True
-    discovery = next(
-        step["run"]
-        for step in analysis["steps"]
-        if "security-triage discovery" in step.get("run", "")
-    )
+    steps = {step["name"]: step for step in analysis["steps"]}
+    scripts = steps["Checkout Flatcar packaging sources"]["with"]
+    assert scripts["repository"] == "flatcar/scripts"
+    assert scripts["submodules"] is True
+    assert scripts["persist-credentials"] is False
+    assert steps["Checkout"]["with"]["persist-credentials"] is False
+    discovery = steps["Discovery"]["run"]
     assert "--pi-command" in discovery
-    assert scripts["with"]["path"] in discovery
+    assert scripts["path"] in discovery
     assert not any("review create" in step.get("run", "") for step in analysis["steps"])
     assert review["needs"] == "daily-analysis"
-    upload = next(
-        step
-        for step in analysis["steps"]
-        if step.get("uses", "").startswith("actions/upload-artifact@")
+    review_steps = {step["name"]: step for step in review["steps"]}
+    assert (
+        steps["Upload reports"]["with"]
+        == review_steps["Download analysis reports"]["with"]
     )
-    download = next(
-        step
-        for step in review["steps"]
-        if step.get("uses", "").startswith("actions/download-artifact@")
-    )
-    assert upload["with"]["name"] == download["with"]["name"]
-    assert upload["with"]["path"] == download["with"]["path"]
 
 
 def test_scheduled_workflow_analysis_steps_never_pass_mutation_flags():

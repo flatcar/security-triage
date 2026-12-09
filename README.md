@@ -326,29 +326,20 @@ Closing as **Not planned** (or any reason other than `completed`) makes zero Git
 
 ### GitHub Actions
 
-Scheduled discovery uses Pi 1.5.2 for the relevance decision only. Extraction
-still calls Foundry directly; the existing relevance prompt, JSON contract,
-guardrails and human review/apply flow are preserved. Pi adds `read` and `bash`
-on Ubuntu, with a second `actions/checkout` providing `flatcar/scripts` and its
-pinned Gentoo submodule once per job. This is a main-branch reference checkout,
-not an attestation of the selected SBOM's build configuration.
+Scheduled discovery uses Pi 1.5.2 with `read`/`bash` on Ubuntu for relevance only.
+Extraction, existing prompts/contracts, guardrails and review/apply stay unchanged.
+A second checkout prepares `flatcar/scripts` and pinned Gentoo once per job.
+It is a main-branch reference, not proof of the selected SBOM's build configuration.
 
-The equivalent discovery options are `--model foundry --pi-command <pi>`
-and `--pi-scripts-dir <checkout>`. Pi requires Linux, a Foundry OpenAI v1 endpoint and
-the existing OIDC bearer token. Without these options, direct inference is
-unchanged. Pi responses bypass the prompt-response cache so investigations
-can collect fresh evidence; extraction caching remains unchanged.
+Opt in with `--model foundry --pi-command <pi> --pi-scripts-dir <checkout>`.
+Pi requires Linux and Foundry OpenAI v1 with the existing OIDC bearer token.
+Direct inference remains the default; only Pi decisions bypass the response cache.
 
-Pi has a ten-minute process limit and a fresh home/session per advisory.
-A dedicated Linux child-subreaper supervisor terminates and reaps detached tools
-even if Pi hangs or exits before they do.
-It receives only the inference token, not the GitHub token or Azure login
-environment. Extensions and automatic context loading are disabled. Its shell
-is **not a security sandbox**: the model can access its inference credential
-and runner files. Investigation restrictions are prompt rules, not enforced
-filesystem/network isolation. Only run trusted workflow code on disposable
-GitHub-hosted runners. Review issue creation runs in a separate job with
-`issues: write`, outside the agent's runner.
+Pi gets a fresh home, no extensions/context loading, and a ten-minute limit.
+A Linux supervisor reaps detached tools even after Pi hangs or exits.
+This is **not a sandbox**: shell access includes runner files and its inference
+credential. Use trusted workflow code on disposable GitHub-hosted runners only.
+Issue-writing review creation runs in a separate job, outside the agent's runner.
 
 - `.github/workflows/security-triage.yml` runs discovery/cleanup daily (`06:00 UTC`) with Microsoft Foundry via GitHub OIDC, then calls `review create`. See `docs/github-actions-foundry-oidc.md` for the one-time Azure setup (Portal and CLI paths, troubleshooting, and why no client secret is needed).
 - `.github/workflows/security-triage-apply.yml` triggers only on `issues: closed` (plus a manual `workflow_dispatch` resume input) and calls `review apply`. It never calls Foundry, Azure, or reruns analysis.
