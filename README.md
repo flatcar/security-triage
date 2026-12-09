@@ -326,6 +326,28 @@ Closing as **Not planned** (or any reason other than `completed`) makes zero Git
 
 ### GitHub Actions
 
+Scheduled discovery uses Pi 1.5.2 for the relevance decision only. Extraction
+still calls Foundry directly; the existing relevance prompt, JSON contract,
+guardrails and human review/apply flow are preserved. Pi adds `read` and `bash`
+on Ubuntu, with a second `actions/checkout` providing `flatcar/scripts` and its
+pinned Gentoo submodule once per job. This is a main-branch reference checkout,
+not an attestation of the selected SBOM's build configuration.
+
+The equivalent discovery options are `--model foundry --pi-command <pi>`
+and `--pi-scripts-dir <checkout>`. Pi requires a Foundry OpenAI v1 endpoint and
+the existing OIDC bearer token. Without these options, direct inference is
+unchanged. Pi responses bypass the prompt-response cache so investigations
+can collect fresh evidence; extraction caching remains unchanged.
+
+Pi has a ten-minute process limit and a fresh home/session per advisory.
+It receives only the inference token, not the GitHub token or Azure login
+environment. Extensions and automatic context loading are disabled. Its shell
+is **not a security sandbox**: the model can access its inference credential
+and runner files. Investigation restrictions are prompt rules, not enforced
+filesystem/network isolation. Only run trusted workflow code on disposable
+GitHub-hosted runners. Review issue creation runs in a separate job with
+`issues: write`, outside the agent's runner.
+
 - `.github/workflows/security-triage.yml` runs discovery/cleanup daily (`06:00 UTC`) with Microsoft Foundry via GitHub OIDC, then calls `review create`. See `docs/github-actions-foundry-oidc.md` for the one-time Azure setup (Portal and CLI paths, troubleshooting, and why no client secret is needed).
 - `.github/workflows/security-triage-apply.yml` triggers only on `issues: closed` (plus a manual `workflow_dispatch` resume input) and calls `review apply`. It never calls Foundry, Azure, or reruns analysis.
 - Both workflows pin `SECURITY_TRIAGE_ADVISORY_REPO`/`SECURITY_TRIAGE_REVIEW_REPO` (or the equivalent `--advisory-repo`/`--review-repo` arguments) to `${{ github.repository }}` for battle testing in this repository.

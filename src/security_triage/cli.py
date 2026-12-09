@@ -115,6 +115,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Discovery inventory: main nightly candidate (default) or current Alpha",
     )
     discovery.add_argument(
+        "--pi-command",
+        help="Pi executable for tool-assisted relevance inference; requires --model foundry",
+    )
+    discovery.add_argument(
+        "--pi-scripts-dir",
+        help="Prepared flatcar/scripts checkout for Pi investigation",
+    )
+    discovery.add_argument(
         "--window-start", help="Processing window start ISO timestamp"
     )
     discovery.add_argument("--window-end", help="Processing window end ISO timestamp")
@@ -686,6 +694,14 @@ def _add_model_args(parser: argparse.ArgumentParser) -> None:
 def _model_client(
     args: argparse.Namespace, debug_logger: DebugLogger, progress: ProgressLogger
 ) -> BaseModelClient:
+    pi_command = getattr(args, "pi_command", None)
+    pi_scripts_dir = getattr(args, "pi_scripts_dir", None)
+    if (pi_command or pi_scripts_dir) and (
+        args.model != "foundry" or args.model_fixture
+    ):
+        raise ValueError("Pi triage requires --model foundry without --model-fixture")
+    if pi_scripts_dir and not pi_command:
+        raise ValueError("--pi-scripts-dir requires --pi-command")
     if args.model_fixture:
         progress.info(f"Using fixture model responses: {args.model_fixture}")
         return FixtureModelClient(args.model_fixture, fallback=HeuristicModelClient())
@@ -724,6 +740,8 @@ def _model_client(
             debug_logger=debug_logger,
             progress_logger=progress,
             prompt_cache=cache,
+            pi_command=pi_command,
+            pi_scripts_dir=pi_scripts_dir,
         )
         extraction_deployment = (
             args.foundry_extraction_deployment

@@ -14,6 +14,7 @@ from typing import Any
 from .console import NullProgressLogger, ProgressLogger
 from .debug import DebugLogger
 from .io_utils import load_structured_file
+from .pi import PiTriage
 from .prompt_cache import PromptCache
 from .records import Issue, SourceEntry
 from .rules import (
@@ -450,6 +451,8 @@ class FoundryModelsClient(GitHubModelsClient):
         backoff_base_seconds: float | None = None,
         backoff_max_seconds: float | None = None,
         prompt_cache: PromptCache | None = None,
+        pi_command: str | None = None,
+        pi_scripts_dir: str | None = None,
     ) -> None:
         self.bearer_token = bearer_token or os.getenv("FOUNDRY_BEARER_TOKEN")
         self.api_key = api_key or os.getenv("FOUNDRY_API_KEY")
@@ -504,17 +507,45 @@ class FoundryModelsClient(GitHubModelsClient):
             minimum=0.0,
         )
         self.prompt_cache = prompt_cache
+        self.pi_triage = None
+        if pi_command:
+            if not pi_scripts_dir:
+                raise ModelConfigError("--pi-command requires --pi-scripts-dir")
+            if (
+                self.endpoint_family != FOUNDRY_ENDPOINT_FAMILY_V1
+                or self.api_version.lower() != "v1"
+                or not self.bearer_token
+            ):
+                raise ModelConfigError(
+                    "Pi triage requires Foundry OpenAI v1 and FOUNDRY_BEARER_TOKEN"
+                )
+            self.pi_triage = PiTriage(
+                pi_command, pi_scripts_dir, self.endpoint, self.model, self.bearer_token
+            )
 
     def metadata(self) -> dict[str, str]:
         metadata = super().metadata()
         metadata["deployment"] = self.deployment
         metadata["api_version"] = self.api_version
         metadata["endpoint_family"] = self.endpoint_family
+        if self.pi_triage:
+            metadata["triage_harness"] = "pi"
         return metadata
 
     def _complete_json(
         self, task: str, system_prompt: str, user_payload: dict[str, Any]
     ) -> dict[str, Any]:
+        if task == "flatcar_tracking_decision" and self.pi_triage:
+            self.progress_logger.info("Investigating Flatcar relevance with Pi")
+            parsed = self.pi_triage.complete(system_prompt, user_payload)
+            self.debug_logger.log(
+                "model_response",
+                task=task,
+                model=self.model,
+                harness="pi",
+                parsed=parsed,
+            )
+            return parsed
         request_payload: dict[str, Any] = {
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -668,7 +699,7 @@ class RoutingModelClient(BaseModelClient):
         return self.primary.review_cleanup(evidence_bundle)
 
     def metadata(self) -> dict[str, str]:
-        return {
+        metadata = {
             "provider": self.provider,
             "model": self.model,
             "endpoint": self.endpoint,
@@ -678,6 +709,9 @@ class RoutingModelClient(BaseModelClient):
             "extraction_provider": self.extraction.provider,
             "extraction_model": self.extraction.model,
         }
+        if harness := self.primary.metadata().get("triage_harness"):
+            metadata["triage_harness"] = harness
+        return metadata
 
 
 class FixtureModelClient(BaseModelClient):

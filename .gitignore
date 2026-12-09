@@ -221,3 +221,4 @@ __marimo__/
 # Editor/backup leftovers
 *.bak
 local-scripts/
+.triage-sources/

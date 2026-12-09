@@ -32,8 +32,6 @@ concurrency:
 
 permissions:
   contents: read
-  issues: write
-  id-token: write
 
 env:
   # Pinned to this repository for battle testing. A future move to the
@@ -43,10 +41,25 @@ env:
 
 jobs:
   daily-analysis:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout Flatcar packaging sources
+        uses: actions/checkout@v4
+        with:
+          repository: flatcar/scripts
+          ref: main
+          path: .triage-sources/scripts
+          submodules: true
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -55,6 +68,16 @@ jobs:
 
       - name: Install
         run: python -m pip install -e '.[yaml]'
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Pi
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pi" --ignore-scripts --no-audit --no-fund \
+            @earendil-works/pi-coding-agent@1.5.2
 
       - name: Restore prompt cache
         id: prompt-cache-restore
@@ -100,6 +123,8 @@ jobs:
         run: |
           security-triage discovery \
             --model foundry \
+            --pi-command "$RUNNER_TEMP/pi/node_modules/.bin/pi" \
+            --pi-scripts-dir "$GITHUB_WORKSPACE/.triage-sources/scripts" \
             --advisory-repo "$SECURITY_TRIAGE_ADVISORY_REPO" \
             --output reports/discovery.json \
             --markdown-output reports/discovery.md \
@@ -120,9 +145,32 @@ jobs:
           name: security-triage-reports-${{ github.run_id }}
           path: reports/
 
-      # The only mutating step in this workflow: it creates (or, on a rerun
-      # of the same run, idempotently finds) the human-gated review issue
-      # part(s). It never mutates an advisory issue.
+  create-review:
+    needs: daily-analysis
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: python -m pip install -e '.[yaml]'
+
+      - name: Download analysis reports
+        uses: actions/download-artifact@v4
+        with:
+          name: security-triage-reports-${{ github.run_id }}
+          path: reports/
+
       - name: Create review issue(s)
         env:
           GITHUB_TOKEN: ${{ github.token }}
