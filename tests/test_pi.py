@@ -4,6 +4,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -69,7 +70,7 @@ def test_pi_uses_final_assistant_after_tools_and_preserves_unicode():
     assert _final_response(output) == {"reason": "first\u2028second"}
 
 
-@pytest.mark.skipif(os.name != "posix", reason="Pi triage requires POSIX")
+@pytest.mark.skipif(sys.platform != "linux", reason="Pi triage requires Linux")
 def test_pi_process_uses_fresh_context_and_kills_process_group(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda command: "/bin/pi")
     monkeypatch.setenv("GITHUB_TOKEN", "must-not-inherit")
@@ -123,13 +124,16 @@ def test_pi_process_uses_fresh_context_and_kills_process_group(tmp_path, monkeyp
     )
     assert runner.complete(RELEVANCE_SYSTEM_PROMPT, {"task": "test"}) == {}
     killpg.assert_called_once_with(12345, signal.SIGTERM)
-    process.communicate.side_effect = [subprocess.TimeoutExpired("pi", 600), ("", "")]
+    process.communicate.side_effect = [
+        subprocess.TimeoutExpired("pi", 620),
+        ("", ""),
+    ]
     with pytest.raises(subprocess.TimeoutExpired):
         runner.complete(RELEVANCE_SYSTEM_PROMPT, {"task": "test"})
     assert killpg.call_count == 2
     process.communicate.side_effect = [
-        subprocess.TimeoutExpired("pi", 600),
-        subprocess.TimeoutExpired("pi", 5),
+        subprocess.TimeoutExpired("pi", 620),
+        subprocess.TimeoutExpired("pi", 10),
         ("", ""),
     ]
     with pytest.raises(subprocess.TimeoutExpired):
@@ -141,7 +145,7 @@ def test_pi_process_uses_fresh_context_and_kills_process_group(tmp_path, monkeyp
         runner.complete(RELEVANCE_SYSTEM_PROMPT, {"task": "test"})
 
 
-@pytest.mark.skipif(os.name != "posix", reason="Pi triage requires POSIX")
+@pytest.mark.skipif(sys.platform != "linux", reason="Pi triage requires Linux")
 def test_only_relevance_uses_pi_and_keeps_original_contract(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda command: "/bin/pi")
     monkeypatch.setenv("FOUNDRY_BEARER_TOKEN", "test-token")
@@ -214,8 +218,78 @@ def test_pi_cli_rejects_unsupported_combinations(options, error):
         cli._model_client(args, DebugLogger(), NullProgressLogger())
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Pi triage requires Linux")
+@pytest.mark.parametrize("completion", ["cancel", "exit", "deadline"])
+def test_supervisor_reaps_detached_tool_when_pi_hangs_or_exits(
+    tmp_path, monkeypatch, completion
+):
+    pid_file = tmp_path / "detached-tool.pid"
+    executable = tmp_path / "unresponsive-pi"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import signal, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "tool = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], "
+        "start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        f"Path({str(pid_file)!r}).write_text(str(tool.pid))\n"
+        + ("sys.exit(7)\n" if completion == "exit" else "time.sleep(60)\n"),
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    communicate = subprocess.Popen.communicate
+
+    def shorten_timeout(process, input=None, timeout=None):
+        if timeout == 620 and completion == "cancel":
+            deadline = time.monotonic() + 10
+            while not pid_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert pid_file.exists()
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        return communicate(process, input=input, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", shorten_timeout)
+    try:
+        runner = PiTriage(
+            str(executable),
+            str(tmp_path),
+            "https://example.test/openai/v1/chat/completions",
+            "test-model",
+            "test-token",
+        )
+        if completion == "deadline":
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; from security_triage.pi_supervisor import supervise; "
+                    "sys.exit(supervise(sys.argv[1:], timeout=1))",
+                    str(executable),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            assert result.returncode == 124, result.stderr
+        elif completion == "exit":
+            with pytest.raises(RuntimeError, match="status 7"):
+                runner.complete(RELEVANCE_SYSTEM_PROMPT, {"task": "test"})
+        else:
+            with pytest.raises(subprocess.TimeoutExpired):
+                runner.complete(RELEVANCE_SYSTEM_PROMPT, {"task": "test"})
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid_file.read_text()), 0)
+    finally:
+        if pid_file.exists():
+            try:
+                os.kill(int(pid_file.read_text()), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 @pytest.mark.skipif(
-    os.name != "posix" or shutil.which("pi") is None, reason="Pi CLI requires POSIX"
+    sys.platform != "linux" or shutil.which("pi") is None,
+    reason="Pi CLI requires Linux",
 )
 @pytest.mark.parametrize("timeout_tool", [False, True])
 def test_real_pi_foundry_stream_executes_tool_and_returns_json(
@@ -232,7 +306,7 @@ def test_real_pi_foundry_stream_executes_tool_and_returns_json(
     communicate = subprocess.Popen.communicate
 
     def time_out_running_tool(process, input=None, timeout=None):
-        if timeout == 600:
+        if timeout == 620:
             deadline = time.monotonic() + 10
             while not pid_file.exists() and time.monotonic() < deadline:
                 time.sleep(0.01)

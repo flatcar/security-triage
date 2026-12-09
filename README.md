@@ -334,12 +334,14 @@ pinned Gentoo submodule once per job. This is a main-branch reference checkout,
 not an attestation of the selected SBOM's build configuration.
 
 The equivalent discovery options are `--model foundry --pi-command <pi>`
-and `--pi-scripts-dir <checkout>`. Pi requires a Foundry OpenAI v1 endpoint and
+and `--pi-scripts-dir <checkout>`. Pi requires Linux, a Foundry OpenAI v1 endpoint and
 the existing OIDC bearer token. Without these options, direct inference is
 unchanged. Pi responses bypass the prompt-response cache so investigations
 can collect fresh evidence; extraction caching remains unchanged.
 
 Pi has a ten-minute process limit and a fresh home/session per advisory.
+A dedicated Linux child-subreaper supervisor terminates and reaps detached tools
+even if Pi hangs or exits before they do.
 It receives only the inference token, not the GitHub token or Azure login
 environment. Extensions and automatic context loading are disabled. Its shell
 is **not a security sandbox**: the model can access its inference credential

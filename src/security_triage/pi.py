@@ -7,6 +7,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -24,8 +25,8 @@ class PiTriage:
         executable = shutil.which(command)
         if executable is None:
             raise ValueError(f"Pi executable not found: {command}")
-        if os.name != "posix":
-            raise ValueError("Pi triage requires a POSIX runner")
+        if sys.platform != "linux":
+            raise ValueError("Pi triage requires a Linux runner")
         self.scripts_directory = Path(scripts_directory).resolve(strict=True)
         if not self.scripts_directory.is_dir():
             raise ValueError("Pi scripts directory must be a checkout directory")
@@ -94,7 +95,11 @@ class PiTriage:
                 prompt,
             ]
             with subprocess.Popen(
-                command,
+                [
+                    sys.executable,
+                    str(Path(__file__).with_name("pi_supervisor.py")),
+                    *command,
+                ],
                 cwd=workspace,
                 env={
                     "PATH": os.environ.get("PATH", os.defpath),
@@ -113,19 +118,19 @@ class PiTriage:
                 start_new_session=True,
             ) as process:
                 try:
-                    stdout, _ = process.communicate(timeout=600)
+                    stdout, _ = process.communicate(timeout=620)
                     if process.returncode:
                         raise RuntimeError(
                             f"Pi triage exited with status {process.returncode}"
                         )
                 finally:
-                    # Let Pi terminate its separately grouped bash tools first.
+                    # The supervisor also reaps tools orphaned before Pi exited.
                     try:
                         os.killpg(process.pid, signal.SIGTERM)
                     except ProcessLookupError:
                         pass
                     try:
-                        process.communicate(timeout=5)
+                        process.communicate(timeout=10)
                     except subprocess.TimeoutExpired:
                         try:
                             os.killpg(process.pid, signal.SIGKILL)
