@@ -10,16 +10,69 @@ It is intentionally conservative. The default mode is read-only, produces machin
 ## Requirements
 
 - Python 3.12, 3.13, or 3.14
-- [uv](https://docs.astral.sh/uv/) for dependency and environment management
-- GNU Make (optional, but the `Makefile` is the recommended entry point)
+- Git for installation from GitHub
+- [uv](https://docs.astral.sh/uv/) for development dependency and environment management
+- GNU Make (optional, for the development targets in `Makefile`)
 
-Install `uv` once, for example:
+For development, install `uv` once, for example:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
 ## Install
+
+### Standalone CLI with pipx
+
+Install [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html), then install
+the CLI and its dependencies in an isolated environment. This example includes
+the optional `yaml` extra for YAML input/output:
+
+```bash
+pipx install --python python3 \
+  "security-triage[yaml] @ git+https://github.com/flatcar/security-triage.git"
+pipx ensurepath
+```
+
+Use a `python3` interpreter meeting the requirements above. If `ensurepath`
+changes `PATH`, open a new terminal before checking the installation:
+
+```bash
+pipx list
+security-triage --help
+```
+
+No checkout, uv or environment activation is needed for the installed CLI.
+Each command's `--help` describes its inputs and options.
+
+The Git URL follows the default branch. Append `@<tag-or-commit>` to the URL
+to select a fixed revision; upgrades and reinstalls keep that revision.
+
+#### Upgrade or reinstall
+
+Upgrade from the source used during installation, retaining the selected extras:
+
+```bash
+pipx upgrade security-triage
+```
+
+If Git code changed without a package version bump, or the environment needs
+repair, rebuild it from the recorded installation source and options:
+
+```bash
+pipx reinstall security-triage
+```
+
+#### Uninstall
+
+```bash
+pipx uninstall security-triage
+```
+
+This removes the isolated environment and command, not your configuration,
+input files or generated reports. `pipx list` shows the remaining installed tools.
+
+### Development
 
 Set up a development environment (creates `.venv/`, installs the package plus the `dev` dependency group with ruff, mypy, pytest, pytest-cov, and pytest-mock):
 
@@ -132,7 +185,8 @@ The wrappers write Markdown to `--output` and JSON beside it. Use the CLI direct
 
 ## CLI
 
-The `security-triage` entry point is installed by `uv sync`. Invoke it via `uv run security-triage ...` or activate the environment first (`source .venv/bin/activate`).
+With pipx, invoke `security-triage` directly. In a development checkout, use
+`uv run security-triage ...` instead.
 
 Discovery with fixtures:
 
